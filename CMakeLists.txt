@@ -39,5 +39,12 @@ target_link_libraries(xmltools PRIVATE
 )
 set_target_properties(xmltools PROPERTIES PREFIX "" SUFFIX ".dylib")
 
-set(PLUGIN_INSTALL_DIR "$ENV{HOME}/.notepad++/plugins/xmltools")
+set(PLUGIN_INSTALL_DIR "$ENV{HOME}/.nextpad++/plugins/xmltools")
 install(TARGETS xmltools DESTINATION "${PLUGIN_INSTALL_DIR}")
+
+# Toolbar icons. The plugin passes bare light-mode filenames (e.g.
+# "CheckXml.png") to NPPM_ADDTOOLBARICON_FORDARKMODE; the host resolves them
+# relative to this install dir and probes "<base>_dark.png" in dark mode.
+# Install both the light and _dark PNG sets flat at the plugin root.
+file(GLOB XMLTOOLS_ICONS "${CMAKE_SOURCE_DIR}/res/*.png")
+install(FILES ${XMLTOOLS_ICONS} DESTINATION "${PLUGIN_INSTALL_DIR}")

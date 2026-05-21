@@ -19,7 +19,7 @@
 //   * About dialog with donate / homepage links
 //
 // Config is persisted as JSON at
-//   ~/.notepad++/plugins/xmltools/xmltools.json
+//   ~/.nextpad++/plugins/xmltools/xmltools.json
 // (Windows uses a per-plugin INI file with the same key names; we keep
 //  the same key names so both worlds read similar settings.)
 
@@ -134,6 +134,32 @@ struct XmlToolsConfig {
     bool convertGt    = true;
     bool convertQuote = true;
     bool convertApos  = true;
+
+    // Toolbar icons (Windows parity: tb* keys). `tbEnabled` is the master
+    // switch; each per-command flag controls whether that button appears.
+    // Defaults match the Windows plugin (everything on). Changes apply on
+    // next launch — the host registers plugin toolbar buttons once, at
+    // NPPN_TBMODIFICATION, and offers no un-register path.
+    bool tbEnabled               = true;
+    bool tbCheckXML              = true;
+    bool tbValidateXML           = true;
+    bool tbFirstError            = true;
+    bool tbPrevError             = true;
+    bool tbNextError             = true;
+    bool tbLastError             = true;
+    bool tbPrettyPrint           = true;
+    bool tbPrettyPrintIndentAttr = true;
+    bool tbPrettyPrintIndentOnly = true;
+    bool tbLinearize             = true;
+    bool tbCurrentXMLPath        = true;
+    bool tbCurrentXMLPathNS      = true;
+    bool tbEvalXPath             = true;
+    bool tbXSLTransform          = true;
+    bool tbEscape                = true;
+    bool tbUnescape              = true;
+    bool tbComment               = true;
+    bool tbUncomment             = true;
+    bool tbOptions               = true;
 };
 static XmlToolsConfig g_config;
 
@@ -320,7 +346,7 @@ static void dbg(const std::string &msg) {
 // ---------------------------------------------------------------------------
 static std::string configDir() {
     @autoreleasepool {
-        NSString *dir = [NSString stringWithFormat:@"%@/.notepad++/plugins/xmltools",
+        NSString *dir = [NSString stringWithFormat:@"%@/.nextpad++/plugins/xmltools",
                                                     NSHomeDirectory()];
         [[NSFileManager defaultManager] createDirectoryAtPath:dir
                                   withIntermediateDirectories:YES attributes:nil error:nil];
@@ -358,6 +384,26 @@ static void saveConfig() {
         BSAV("convertGt",                g_config.convertGt);
         BSAV("convertQuote",             g_config.convertQuote);
         BSAV("convertApos",              g_config.convertApos);
+        BSAV("tbEnabled",                g_config.tbEnabled);
+        BSAV("tbCheckXML",               g_config.tbCheckXML);
+        BSAV("tbValidateXML",            g_config.tbValidateXML);
+        BSAV("tbFirstError",             g_config.tbFirstError);
+        BSAV("tbPrevError",              g_config.tbPrevError);
+        BSAV("tbNextError",              g_config.tbNextError);
+        BSAV("tbLastError",              g_config.tbLastError);
+        BSAV("tbPrettyPrint",            g_config.tbPrettyPrint);
+        BSAV("tbPrettyPrintIndentAttr",  g_config.tbPrettyPrintIndentAttr);
+        BSAV("tbPrettyPrintIndentOnly",  g_config.tbPrettyPrintIndentOnly);
+        BSAV("tbLinearize",              g_config.tbLinearize);
+        BSAV("tbCurrentXMLPath",         g_config.tbCurrentXMLPath);
+        BSAV("tbCurrentXMLPathNS",       g_config.tbCurrentXMLPathNS);
+        BSAV("tbEvalXPath",              g_config.tbEvalXPath);
+        BSAV("tbXSLTransform",           g_config.tbXSLTransform);
+        BSAV("tbEscape",                 g_config.tbEscape);
+        BSAV("tbUnescape",               g_config.tbUnescape);
+        BSAV("tbComment",                g_config.tbComment);
+        BSAV("tbUncomment",              g_config.tbUncomment);
+        BSAV("tbOptions",                g_config.tbOptions);
         #undef BSAV
         d[@"identityAttributes"] =
             [NSString stringWithUTF8String:g_config.identityAttributes.c_str()];
@@ -408,6 +454,26 @@ static void loadConfig() {
         BLOAD("convertGt",                convertGt);
         BLOAD("convertQuote",             convertQuote);
         BLOAD("convertApos",              convertApos);
+        BLOAD("tbEnabled",                tbEnabled);
+        BLOAD("tbCheckXML",               tbCheckXML);
+        BLOAD("tbValidateXML",            tbValidateXML);
+        BLOAD("tbFirstError",             tbFirstError);
+        BLOAD("tbPrevError",              tbPrevError);
+        BLOAD("tbNextError",              tbNextError);
+        BLOAD("tbLastError",              tbLastError);
+        BLOAD("tbPrettyPrint",            tbPrettyPrint);
+        BLOAD("tbPrettyPrintIndentAttr",  tbPrettyPrintIndentAttr);
+        BLOAD("tbPrettyPrintIndentOnly",  tbPrettyPrintIndentOnly);
+        BLOAD("tbLinearize",              tbLinearize);
+        BLOAD("tbCurrentXMLPath",         tbCurrentXMLPath);
+        BLOAD("tbCurrentXMLPathNS",       tbCurrentXMLPathNS);
+        BLOAD("tbEvalXPath",              tbEvalXPath);
+        BLOAD("tbXSLTransform",           tbXSLTransform);
+        BLOAD("tbEscape",                 tbEscape);
+        BLOAD("tbUnescape",               tbUnescape);
+        BLOAD("tbComment",                tbComment);
+        BLOAD("tbUncomment",              tbUncomment);
+        BLOAD("tbOptions",                tbOptions);
         #undef BLOAD
         #undef ILOAD
         NSString *idAttrs = d[@"identityAttributes"];
@@ -901,7 +967,12 @@ static void cmdUncommentSelection() {
 // ---------------------------------------------------------------------------
 // Validation / syntax check
 // ---------------------------------------------------------------------------
-static void runValidation(bool syntaxOnly) {
+// `manual` is true for user-invoked Check/Validate (menu or toolbar), false
+// for the automatic runs fired on buffer activation. Only manual runs confirm
+// success with a "No error detected." dialog — matching the Windows plugin's
+// performXMLCheck(1) / XMLValidation(1), which always inform on success while
+// the auto variants (informIfNoError=0) stay silent.
+static void runValidation(bool syntaxOnly, bool manual) {
     std::string src = sciGetText();
     if (src.empty()) return;
     std::vector<XmlErrorEntry> errors;
@@ -914,6 +985,21 @@ static void runValidation(bool syntaxOnly) {
     dbg(std::string(syntaxOnly ? "Syntax check: " : "Validate: ") +
         (ok ? "OK" : std::to_string(g_errors.size()) + " errors"));
 
+    if (ok) {
+        clearErrorAnnotations();  // wipe any annotations left by a prior failed run
+        if (manual) {
+            @autoreleasepool {
+                NSAlert *a = [[NSAlert alloc] init];
+                a.messageText = @"XML Tools";
+                a.informativeText = @"No error detected.";
+                [a addButtonWithTitle:@"OK"];
+                [a runModal];
+            }
+        }
+        return;
+    }
+
+    // Errors found — render per the configured display mode.
     if (g_config.errorDisplayMode == 0 || g_config.errorDisplayMode == 2)  // Annotation / Both
         drawErrorAnnotations();
 
@@ -921,25 +1007,21 @@ static void runValidation(bool syntaxOnly) {
         @autoreleasepool {
             NSAlert *a = [[NSAlert alloc] init];
             a.messageText = syntaxOnly ? @"XML syntax check" : @"XML validation";
-            if (ok) {
-                a.informativeText = @"Document is well-formed.";
-            } else {
-                NSMutableString *msg = [NSMutableString string];
-                int n = std::min((int)g_errors.size(), std::max(1, g_config.maxDisplayedErrors));
-                for (int i = 0; i < n; ++i) {
-                    [msg appendFormat:@"Line %d, col %d: %s\n",
-                        g_errors[i].line, g_errors[i].column, g_errors[i].message.c_str()];
-                }
-                a.informativeText = msg;
+            NSMutableString *msg = [NSMutableString string];
+            int n = std::min((int)g_errors.size(), std::max(1, g_config.maxDisplayedErrors));
+            for (int i = 0; i < n; ++i) {
+                [msg appendFormat:@"Line %d, col %d: %s\n",
+                    g_errors[i].line, g_errors[i].column, g_errors[i].message.c_str()];
             }
+            a.informativeText = msg;
             [a runModal];
         }
     }
-    if (!g_errors.empty()) navigateToError(0);
+    navigateToError(0);
 }
 
-static void cmdCheckXMLNow() { runValidation(true); }
-static void cmdValidateNow() { runValidation(false); }
+static void cmdCheckXMLNow() { runValidation(true,  true); }
+static void cmdValidateNow() { runValidation(false, true); }
 
 static void cmdFirstError()    { navigateToError(g_errors.empty() ? -1 : 0); }
 static void cmdLastError()     { navigateToError(g_errors.empty() ? -1 : (int)g_errors.size() - 1); }
@@ -1335,6 +1417,28 @@ static void cmdXSLTransform() {
             [self r:@"Prevent XXE (disable network)" key:@"doPreventXXE" type:@"bool"],
             [self r:@"Allow huge files"              key:@"doAllowHuge"  type:@"bool"],
         ]],
+        [self section:@"Toolbar (applies on next launch)" children:@[
+            [self r:@"Enable toolbar icons"         key:@"tbEnabled"               type:@"bool"],
+            [self r:@"Check XML syntax now"         key:@"tbCheckXML"              type:@"bool"],
+            [self r:@"Validate now"                 key:@"tbValidateXML"           type:@"bool"],
+            [self r:@"First error"                  key:@"tbFirstError"            type:@"bool"],
+            [self r:@"Previous error"               key:@"tbPrevError"             type:@"bool"],
+            [self r:@"Next error"                   key:@"tbNextError"             type:@"bool"],
+            [self r:@"Last error"                   key:@"tbLastError"             type:@"bool"],
+            [self r:@"Pretty print"                 key:@"tbPrettyPrint"           type:@"bool"],
+            [self r:@"Pretty print - indent attributes" key:@"tbPrettyPrintIndentAttr" type:@"bool"],
+            [self r:@"Pretty print - indent only"   key:@"tbPrettyPrintIndentOnly" type:@"bool"],
+            [self r:@"Linearize"                    key:@"tbLinearize"             type:@"bool"],
+            [self r:@"Current XML Path"             key:@"tbCurrentXMLPath"        type:@"bool"],
+            [self r:@"Current XML Path with predicates" key:@"tbCurrentXMLPathNS"  type:@"bool"],
+            [self r:@"Evaluate XPath expression..." key:@"tbEvalXPath"             type:@"bool"],
+            [self r:@"XSL Transformation..."        key:@"tbXSLTransform"          type:@"bool"],
+            [self r:@"Escape characters in selection" key:@"tbEscape"              type:@"bool"],
+            [self r:@"Unescape characters in selection" key:@"tbUnescape"          type:@"bool"],
+            [self r:@"Comment selection"            key:@"tbComment"               type:@"bool"],
+            [self r:@"Uncomment selection"          key:@"tbUncomment"             type:@"bool"],
+            [self r:@"Options..."                   key:@"tbOptions"               type:@"bool"],
+        ]],
     ];
 }
 - (void)buildUI {
@@ -1436,6 +1540,17 @@ static void cmdXSLTransform() {
     GETB("dumpAttributeName", dumpAttributeName);
     GETB("convertAmp", convertAmp); GETB("convertLt", convertLt); GETB("convertGt", convertGt);
     GETB("convertQuote", convertQuote); GETB("convertApos", convertApos);
+    GETB("tbEnabled", tbEnabled); GETB("tbCheckXML", tbCheckXML);
+    GETB("tbValidateXML", tbValidateXML); GETB("tbFirstError", tbFirstError);
+    GETB("tbPrevError", tbPrevError); GETB("tbNextError", tbNextError);
+    GETB("tbLastError", tbLastError); GETB("tbPrettyPrint", tbPrettyPrint);
+    GETB("tbPrettyPrintIndentAttr", tbPrettyPrintIndentAttr);
+    GETB("tbPrettyPrintIndentOnly", tbPrettyPrintIndentOnly);
+    GETB("tbLinearize", tbLinearize); GETB("tbCurrentXMLPath", tbCurrentXMLPath);
+    GETB("tbCurrentXMLPathNS", tbCurrentXMLPathNS); GETB("tbEvalXPath", tbEvalXPath);
+    GETB("tbXSLTransform", tbXSLTransform); GETB("tbEscape", tbEscape);
+    GETB("tbUnescape", tbUnescape); GETB("tbComment", tbComment);
+    GETB("tbUncomment", tbUncomment); GETB("tbOptions", tbOptions);
     GETI("debugLevel", debugLevel); GETI("errorDisplayMode", errorDisplayMode);
     GETI("annotationsStyle", annotationsStyle); GETI("annotationsHighlightStyle", annotationsHighlightStyle);
     GETI("maxDisplayedErrors", maxDisplayedErrors);
@@ -1458,6 +1573,17 @@ static void cmdXSLTransform() {
     SETB("dumpAttributeName", dumpAttributeName);
     SETB("convertAmp", convertAmp); SETB("convertLt", convertLt); SETB("convertGt", convertGt);
     SETB("convertQuote", convertQuote); SETB("convertApos", convertApos);
+    SETB("tbEnabled", tbEnabled); SETB("tbCheckXML", tbCheckXML);
+    SETB("tbValidateXML", tbValidateXML); SETB("tbFirstError", tbFirstError);
+    SETB("tbPrevError", tbPrevError); SETB("tbNextError", tbNextError);
+    SETB("tbLastError", tbLastError); SETB("tbPrettyPrint", tbPrettyPrint);
+    SETB("tbPrettyPrintIndentAttr", tbPrettyPrintIndentAttr);
+    SETB("tbPrettyPrintIndentOnly", tbPrettyPrintIndentOnly);
+    SETB("tbLinearize", tbLinearize); SETB("tbCurrentXMLPath", tbCurrentXMLPath);
+    SETB("tbCurrentXMLPathNS", tbCurrentXMLPathNS); SETB("tbEvalXPath", tbEvalXPath);
+    SETB("tbXSLTransform", tbXSLTransform); SETB("tbEscape", tbEscape);
+    SETB("tbUnescape", tbUnescape); SETB("tbComment", tbComment);
+    SETB("tbUncomment", tbUncomment); SETB("tbOptions", tbOptions);
     SETI("debugLevel", debugLevel); SETI("errorDisplayMode", errorDisplayMode);
     SETI("annotationsStyle", annotationsStyle); SETI("annotationsHighlightStyle", annotationsHighlightStyle);
     SETI("maxDisplayedErrors", maxDisplayedErrors);
@@ -1695,8 +1821,47 @@ static void onBufferActivated() {
     // host-crash path. User-invoked "Check XML syntax" / "Validate"
     // menu commands intentionally skip this guard.
     if (!shouldAutoParseCurrentBuffer()) return;
-    if (g_config.doValidation) runValidation(false);
-    else if (g_config.doCheckXML) runValidation(true);
+    if (g_config.doValidation) runValidation(false, false);
+    else if (g_config.doCheckXML) runValidation(true, false);
+}
+
+// ---------------------------------------------------------------------------
+// Toolbar icons
+//
+// Registered once, when the host fires NPPN_TBMODIFICATION (cmdIDs have been
+// assigned to the FuncItems by then). Each button maps a menu command to a
+// PNG in the plugin's install dir. We pass the bare light-mode filename; the
+// host probes "<base>_dark.<ext>" automatically in dark mode (same convention
+// as ComparePlus and the other shipped macOS plugins). Per-icon visibility
+// honors the tb* config flags; tbEnabled is the master switch.
+// ---------------------------------------------------------------------------
+static void registerToolbarIcon(int menuIdx, const char *iconFile) {
+    npp(NPPM_ADDTOOLBARICON_FORDARKMODE,
+        (uintptr_t)funcItem[menuIdx]._cmdID,
+        (intptr_t)iconFile);
+}
+
+static void handleToolbarModification() {
+    if (!g_config.tbEnabled) return;
+    if (g_config.tbCheckXML)              registerToolbarIcon(MI_CheckXMLNow,           "CheckXml.png");
+    if (g_config.tbValidateXML)           registerToolbarIcon(MI_ValidateNow,           "ValidateXml.png");
+    if (g_config.tbFirstError)            registerToolbarIcon(MI_FirstError,            "First.png");
+    if (g_config.tbPrevError)             registerToolbarIcon(MI_PreviousError,         "Previous.png");
+    if (g_config.tbNextError)             registerToolbarIcon(MI_NextError,             "Next.png");
+    if (g_config.tbLastError)             registerToolbarIcon(MI_LastError,             "Last.png");
+    if (g_config.tbPrettyPrint)           registerToolbarIcon(MI_PrettyPrint,           "PrettyPrint.png");
+    if (g_config.tbPrettyPrintIndentAttr) registerToolbarIcon(MI_PrettyPrintAttr,       "PrettyPrintAttr.png");
+    if (g_config.tbPrettyPrintIndentOnly) registerToolbarIcon(MI_PrettyPrintIndentOnly, "PrettyPrintIndentOnly.png");
+    if (g_config.tbLinearize)             registerToolbarIcon(MI_Linearize,             "Linearize.png");
+    if (g_config.tbCurrentXMLPath)        registerToolbarIcon(MI_CurrentXPath,          "CurrentXPath.png");
+    if (g_config.tbCurrentXMLPathNS)      registerToolbarIcon(MI_CurrentXPathPredicates,"CurrentXPathNS.png");
+    if (g_config.tbEvalXPath)             registerToolbarIcon(MI_EvalXPath,             "EvaluateXPath.png");
+    if (g_config.tbXSLTransform)          registerToolbarIcon(MI_XSLTransform,          "XslTransform.png");
+    if (g_config.tbEscape)                registerToolbarIcon(MI_EscapeChars,           "EscapeXml.png");
+    if (g_config.tbUnescape)              registerToolbarIcon(MI_UnescapeChars,         "UnescapeXml.png");
+    if (g_config.tbComment)               registerToolbarIcon(MI_CommentSel,            "Comment.png");
+    if (g_config.tbUncomment)             registerToolbarIcon(MI_UncommentSel,          "Uncomment.png");
+    if (g_config.tbOptions)               registerToolbarIcon(MI_Options,               "Options.png");
 }
 
 // ---------------------------------------------------------------------------
@@ -1794,6 +1959,9 @@ extern "C" NPP_EXPORT void beNotified(SCNotification *n) {
     switch (n->nmhdr.code) {
         case NPPN_READY:
             dbg("Initialization finished.");
+            break;
+        case NPPN_TBMODIFICATION:
+            handleToolbarModification();
             break;
         case NPPN_SHUTDOWN:
             saveConfig();
