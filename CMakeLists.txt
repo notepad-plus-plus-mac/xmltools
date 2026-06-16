@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(xmltools LANGUAGES CXX OBJCXX)
+project(xmltools VERSION 1.0.1 LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OBJCXX_STANDARD 17)
@@ -38,8 +38,10 @@ target_link_libraries(xmltools PRIVATE
     "-lexslt"
 )
 set_target_properties(xmltools PROPERTIES PREFIX "" SUFFIX ".dylib")
+# Stamp version into the dylib Mach-O current_version (Plugins Admin reads it).
+target_link_options(xmltools PRIVATE "-Wl,-current_version,${PROJECT_VERSION}")
 
-set(PLUGIN_INSTALL_DIR "$ENV{HOME}/.nextpad++/plugins/xmltools")
+set(PLUGIN_INSTALL_DIR "$ENV{HOME}/Library/Application Support/Nextpad++/plugins/xmltools")
 install(TARGETS xmltools DESTINATION "${PLUGIN_INSTALL_DIR}")
 
 # Toolbar icons. The plugin passes bare light-mode filenames (e.g.

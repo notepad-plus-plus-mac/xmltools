@@ -19,7 +19,7 @@
 //   * About dialog with donate / homepage links
 //
 // Config is persisted as JSON at
-//   ~/.nextpad++/plugins/xmltools/xmltools.json
+//   <NPPM_GETPLUGINSCONFIGDIR>/xmltools/xmltools.json
 // (Windows uses a per-plugin INI file with the same key names; we keep
 //  the same key names so both worlds read similar settings.)
 
@@ -346,10 +346,33 @@ static void dbg(const std::string &msg) {
 // ---------------------------------------------------------------------------
 static std::string configDir() {
     @autoreleasepool {
-        NSString *dir = [NSString stringWithFormat:@"%@/.nextpad++/plugins/xmltools",
-                                                    NSHomeDirectory()];
-        [[NSFileManager defaultManager] createDirectoryAtPath:dir
-                                  withIntermediateDirectories:YES attributes:nil error:nil];
+        // Resolve the host plugin config dir (NPPM_GETPLUGINSCONFIGDIR), namespaced
+        // under an xmltools/ subfolder (survives plugin updates). Fall back to the
+        // app-support base, never a hardcoded ~/.nextpad++ dot-folder.
+        char buf[1024] = {0};
+        npp(NPPM_GETPLUGINSCONFIGDIR, (uintptr_t)sizeof(buf), (intptr_t)buf);
+        NSString *cfgRoot = (buf[0] != '\0')
+            ? [NSString stringWithUTF8String:buf]
+            : [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+                  NSUserDomainMask, YES).firstObject
+                  stringByAppendingPathComponent:@"Nextpad++/plugins/Config"];
+        NSString *dir = [cfgRoot stringByAppendingPathComponent:@"xmltools"];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES
+                       attributes:nil error:nil];
+
+        // One-time migration from the old per-plugin-folder location.
+        NSString *newPath = [dir stringByAppendingPathComponent:@"xmltools.json"];
+        if (![fm fileExistsAtPath:newPath]) {
+            for (NSString *legacy in @[@".nextpad++/plugins/xmltools/xmltools.json",
+                                       @".notepad++/plugins/xmltools/xmltools.json"]) {
+                NSString *old = [NSHomeDirectory() stringByAppendingPathComponent:legacy];
+                if ([fm fileExistsAtPath:old]) {
+                    [fm copyItemAtPath:old toPath:newPath error:nil];
+                    break;
+                }
+            }
+        }
         return std::string(dir.UTF8String);
     }
 }
